@@ -1,0 +1,25 @@
+# Runtime state (contains auth.token, factory.db, snapshots, broker sockets)
+/data/
+
+# Compiled binaries
+/factory
+/factory.tmp.*
+
+# UI dependencies & caches (ui/dist/ stays tracked for //go:embed all:dist)
+ui/node_modules/
+ui/.vite/
+
+# OS & editor files
+.DS_Store
+Thumbs.db
+*.swp
+*.swo
+.idea/
+.vscode/
+
+# Logs, coverage, test binaries, local env files
+*.log
+coverage.out
+*.test
+.env
+.env.*

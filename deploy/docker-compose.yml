@@ -1,0 +1,46 @@
+services:
+  socket-proxy:
+    build: { context: .., dockerfile: container/factory/Dockerfile, target: socket-proxy }
+    user: "65532:${ACF_DOCKER_GID:-65532}"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    environment:
+      ACF_SOCKET_PROXY_LISTEN: ":2375"
+      ACF_SOCKET_PROXY_UPSTREAM: "/var/run/docker.sock"
+      ACF_SOCKET_PROXY_ALLOWED_ROOTS: "${ACF_CLIENT_ROOTS:-/clients}"
+      ACF_SOCKET_PROXY_BROKER_DIR: "${ACF_BROKER_DIR:-/tmp/acf-factory-broker}"
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - ${ACF_CLIENT_ROOTS:-/clients}:${ACF_CLIENT_ROOTS:-/clients}:ro
+      - ${ACF_BROKER_DIR:-/tmp/acf-factory-broker}:${ACF_BROKER_DIR:-/tmp/acf-factory-broker}:ro
+    networks: [factory-internal]
+
+  factory:
+    build: { context: .., dockerfile: container/factory/Dockerfile, target: factory }
+    depends_on: [socket-proxy]
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    command: ["serve", "--addr", "127.0.0.1:7337", "--container-bridge-bind", "--data-dir", "/var/lib/factory"]
+    ports:
+      - "127.0.0.1:7337:7337"
+    environment:
+      DOCKER_HOST: "tcp://socket-proxy:2375"
+      ACF_FACTORY_DATA_DIR: "/var/lib/factory"
+      ACF_BROKER_SOCKET_DIR: "${ACF_BROKER_DIR:-/tmp/acf-factory-broker}"
+    volumes:
+      - factory-data:/var/lib/factory
+      - ${ACF_CLIENT_ROOTS:-/clients}:${ACF_CLIENT_ROOTS:-/clients}
+      - ${ACF_BROKER_DIR:-/tmp/acf-factory-broker}:${ACF_BROKER_DIR:-/tmp/acf-factory-broker}
+    tmpfs: [/tmp]
+    networks: [factory-internal, factory-ui]
+
+networks:
+  factory-internal:
+    internal: true
+  factory-ui:
+    driver: bridge
+
+volumes:
+  factory-data:
