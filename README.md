@@ -11,6 +11,8 @@ A local, self-hosted cockpit for running agentic coding sessions in isolated con
 > [!NOTE]
 > **Work in progress (`v0.0.1`).** There is no release yet. APIs, configuration formats, and container layouts may change as development continues.
 
+![ACF Factory walkthrough: 4-pane Claude Code and Antigravity sessions, client creation, overview, and settings](.github/assets/demo.gif)
+
 You point it at one folder per client, authenticate each client into its own container volume, and run sessions side by side without letting one client's agent touch another client's files, credentials, secrets, network, or your host Docker socket.
 
 ## Support
@@ -64,8 +66,8 @@ cd acf-factory
 
 ## Requirements
 
-- **macOS on Apple Silicon** (M-series), **16 GB RAM** minimum
-- **Docker Desktop** running with at least **8 GB RAM** allocated (Colima and OrbStack are refused)
+- **Docker** (Docker Engine or Docker Desktop)
+- **8 GB RAM recommended** allocated to Docker
 - **git** on the host (used by the host-side Git broker and for remote installs)
 
 ## Usage
@@ -86,23 +88,21 @@ Typical workflow:
 4. **Approve remote Git / GitHub actions** from **Overview**. Containers never hold your SSH keys or GitHub tokens; `git` and `gh` wrappers forward remote commands to the host-side broker for approval and policy checks.
 5. **Manage ACF artifacts** in **Knowledge**, **Decisions**, **Blueprints**, and **Pipelines**.
 
-## How it works
+## Architecture
 
 Each session runs inside a hardened, ephemeral container with a non-root user, read-only root filesystem, dropped Linux capabilities (`ALL`), `no-new-privileges`, memory/CPU/PID limits, and only a single client root bind-mounted at `/work`.
 
 - **No direct internet:** Each client gets an internal Docker network (`acf-net-<id>`) with IPv6 disabled. The only way out is the shared egress proxy (`acf-factory-egress`), which resolves DNS proxy-side and enforces per-client `host:port` allowlists. Blocked requests are logged and surfaced in the UI.
 - **No host credentials in containers:** Remote `git` and `gh` commands go through the host-side Git broker (`internal/gitbroker`). On macOS Docker Desktop, traffic is tunneled through the egress proxy to a token-authenticated loopback listener; on Linux, it uses a per-session Unix socket.
-- **Per-client isolation:** Harness logins, caches, and overlays live in separate named volumes per client. Optional secrets are pulled from the OS secret store (macOS Keychain) only at session start.
+- **Per-client isolation:** Harness logins, caches, and overlays live in separate named volumes per client. Optional secrets are pulled from the OS secret store only at session start.
 - **Local-only control plane:** The HTTP API and terminal WebSockets bind to loopback only and require both the per-install auth token (HttpOnly `SameSite=Strict` cookie or Bearer token) and matching `Host`/`Origin` headers.
 - **Bundled ACF:** The backend embeds ACF `v0.2.5`, reads `acf/CONTRACT.md`, tracks knowledge/decisions/blueprints/pipelines, and records an append-only audit log in SQLite (`<data-dir>/factory.db`).
-
-### Architecture
 
 ```mermaid
 flowchart LR
   User["Browser UI (React + xterm.js)"] -->|"127.0.0.1 HTTP / WS\n(token + Origin check)"| Factory["Factory Backend\n(Go single binary)"]
   Factory --> DB["SQLite\n(state + audit log)"]
-  Factory --> Secrets["OS Secret Store\n(macOS Keychain)"]
+  Factory --> Secrets["OS Secret Store"]
   Factory --> Broker["Host Git Broker\n(git / gh, hooks off)"]
   Broker --> Remotes["Git Remotes & GitHub"]
   Factory -->|"Docker Engine API"| Session["Session Container\n(non-root, RO root, 0 caps)\n/work + login volume"]
@@ -110,29 +110,6 @@ flowchart LR
   Egress --> Ext["Allowed External Hosts"]
   Egress -.->|"macOS broker tunnel"| Broker
   Session --> Services["Optional Service Containers\n(Postgres / MySQL / Compose)"]
-```
-
-## Optional: running Factory itself in Docker
-
-A hardened Compose setup with a filtering Docker socket proxy (`cmd/factory-socket-proxy`) lives in [deploy/docker-compose.yml](deploy/docker-compose.yml). The socket proxy mounts `/var/run/docker.sock` and restricts API calls to labeled, non-privileged resources within configured client roots.
-
-## Development
-
-```sh
-# Go tests and vet
-go vet ./...
-go test ./...
-
-# UI lint, typecheck, tests, and build (embedded into the Go binary via ui/embed.go)
-cd ui
-npm ci
-npm run lint
-npm run typecheck
-npm test -- --run
-npm run build
-
-# Run all local checks together
-./acf-project/local-checks.sh
 ```
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) for contribution guidelines and [SECURITY.md](SECURITY.md) for reporting vulnerabilities.
